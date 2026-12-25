@@ -1,8 +1,38 @@
 export type ThemeMode = 'light' | 'dark'
 
+export type SocialPlatformKey =
+  | 'linkedin'
+  | 'instagram'
+  | 'twitter'
+  | 'facebook'
+  | 'youtube'
+  | 'github'
+  | 'whatsapp'
+  | 'telegram'
+  | 'medium'
+  | 'behance'
+  | 'dribbble'
+  | 'pinterest'
+  | 'threads'
+  | 'website'
+
+export interface SocialLinkItem {
+  id: string
+  platform: SocialPlatformKey
+  label: string
+  url: string
+}
+
 export interface StatItem {
   value: string
   label: string
+}
+
+export interface NavLinkItem {
+  id: string
+  label: string
+  href: string
+  external?: boolean
 }
 
 export interface SiteSettings {
@@ -42,6 +72,14 @@ export interface SiteSettings {
   phonePrimary: string
   phoneSecondary: string
   website: string
+  resumeUrl: string
+  resumeLabel: string
+  resumeFileName: string
+  socialLinks: SocialLinkItem[]
+  navLinks: NavLinkItem[]
+  navCtaLabel: string
+  navCtaHref: string
+  footerLinks: NavLinkItem[]
   footerNote: string
   updatedAt?: string
 }
@@ -72,6 +110,7 @@ export interface ExperienceItem {
   period: string
   company: string
   role: string
+  logoUrl?: string
   summaryHtml: string
   highlightsHtml: string
   location?: string
@@ -91,6 +130,8 @@ export interface CompetencyItem {
   _id?: string
   name: string
   category: string
+  logoUrl?: string
+  icon?: string
   order: number
 }
 

@@ -27,6 +27,13 @@ import {
   X,
   ArrowRight,
   Check,
+  FileText,
+  Upload,
+  Share2,
+  Download,
+  Navigation,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react'
 import type {
   PortfolioData,
@@ -36,12 +43,27 @@ import type {
   ExperienceItem,
   EducationItem,
   CompetencyItem,
+  SocialLinkItem,
+  SocialPlatformKey,
+  NavLinkItem,
   ThemeMode,
 } from '@/types/portfolio'
 import TipTapEditor from './TipTapEditor'
 import { EXPERTISE_ICON_OPTIONS } from './IconMap'
+import { SOCIAL_PLATFORM_OPTIONS, SocialIcon, getPlatformLabel } from './SocialIcon'
+import LogoUploader from './LogoUploader'
+import { SKILL_ICON_OPTIONS, SkillIcon } from './SkillIcon'
 
-type Tab = 'overview' | 'hero' | 'expertise' | 'experience' | 'education' | 'about' | 'settings'
+type Tab =
+  | 'overview'
+  | 'hero'
+  | 'expertise'
+  | 'experience'
+  | 'education'
+  | 'about'
+  | 'resume'
+  | 'navigation'
+  | 'settings'
 
 interface Props {
   initialData: PortfolioData
@@ -144,6 +166,7 @@ export default function AdminDashboardClient({ initialData, user }: Props) {
     period: '',
     company: '',
     role: '',
+    logoUrl: '',
     location: 'New Delhi, India',
     summaryHtml: '<p></p>',
     highlightsHtml: '<ul><li></li></ul>',
@@ -163,14 +186,45 @@ export default function AdminDashboardClient({ initialData, user }: Props) {
   // Competency add state + inline row edit state
   const [newCompName, setNewCompName] = useState('')
   const [newCompCat, setNewCompCat] = useState('Search & SEO')
+  const [newCompIcon, setNewCompIcon] = useState('auto')
+  const [newCompLogo, setNewCompLogo] = useState('')
   const [inlineCompId, setInlineCompId] = useState<string | null>(null)
   const [inlineCompDraft, setInlineCompDraft] = useState<CompetencyItem>({
     name: '',
     category: 'Search & SEO',
+    logoUrl: '',
+    icon: 'auto',
     order: 0,
   })
 
   const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' })
+
+  // Resume upload & Social links state
+  const [uploadingResume, setUploadingResume] = useState(false)
+  const resumeInputRef = useRef<HTMLInputElement>(null)
+  const [newSocial, setNewSocial] = useState<{
+    platform: SocialPlatformKey
+    label: string
+    url: string
+  }>({ platform: 'linkedin', label: '', url: '' })
+  const [editingSocialId, setEditingSocialId] = useState<string | null>(null)
+  const [socialDraft, setSocialDraft] = useState<SocialLinkItem>({
+    id: '',
+    platform: 'linkedin',
+    label: '',
+    url: '',
+  })
+
+  // Navbar & Footer links state
+  const [newNavLink, setNewNavLink] = useState({ label: '', href: '', external: false })
+  const [newFooterLink, setNewFooterLink] = useState({ label: '', href: '', external: false })
+  const [editingLinkKey, setEditingLinkKey] = useState<string | null>(null)
+  const [linkDraft, setLinkDraft] = useState<NavLinkItem>({
+    id: '',
+    label: '',
+    href: '',
+    external: false,
+  })
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', settings.defaultTheme)
@@ -393,6 +447,7 @@ export default function AdminDashboardClient({ initialData, user }: Props) {
         period: '',
         company: '',
         role: '',
+        logoUrl: '',
         location: 'New Delhi, India',
         summaryHtml: '<p></p>',
         highlightsHtml: '<ul><li></li></ul>',
@@ -517,12 +572,16 @@ export default function AdminDashboardClient({ initialData, user }: Props) {
         body: JSON.stringify({
           name: newCompName.trim(),
           category: newCompCat,
+          logoUrl: newCompLogo.trim(),
+          icon: newCompIcon,
           order: competencies.length,
         }),
       })
       const json = (await res.json()) as { ok?: boolean; error?: string }
       if (!res.ok) throw new Error(json.error || 'Unable to add competency.')
       setNewCompName('')
+      setNewCompIcon('auto')
+      setNewCompLogo('')
       await refreshPortfolio()
       notify('ok', 'Competency added!')
     } catch (err) {
@@ -550,6 +609,8 @@ export default function AdminDashboardClient({ initialData, user }: Props) {
         body: JSON.stringify({
           name: inlineCompDraft.name.trim(),
           category: inlineCompDraft.category,
+          logoUrl: (inlineCompDraft.logoUrl || '').trim(),
+          icon: inlineCompDraft.icon || 'auto',
           order: Number.isFinite(Number(inlineCompDraft.order))
             ? Number(inlineCompDraft.order)
             : 0,
@@ -604,6 +665,346 @@ export default function AdminDashboardClient({ initialData, user }: Props) {
     } finally {
       setSaving(false)
     }
+  }
+
+  // ---- Resume Upload & Removal ----
+  const handleResumeUpload = async (file: File | undefined) => {
+    if (!file) return
+    if (file.size > 8 * 1024 * 1024) {
+      return notify('err', 'Resume file must be 8 MB or smaller.')
+    }
+    setUploadingResume(true)
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const res = await fetch('/api/resume', { method: 'POST', body: fd })
+      const json = (await res.json()) as {
+        ok?: boolean
+        resumeUrl?: string
+        resumeFileName?: string
+        error?: string
+      }
+      if (!res.ok) throw new Error(json.error || 'Upload failed')
+      setSettings((prev) => ({
+        ...prev,
+        resumeUrl: json.resumeUrl || '/api/resume',
+        resumeFileName: json.resumeFileName || file.name,
+      }))
+      notify('ok', 'Resume uploaded and published!')
+      router.refresh()
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Unable to upload resume.')
+    } finally {
+      setUploadingResume(false)
+      if (resumeInputRef.current) resumeInputRef.current.value = ''
+    }
+  }
+
+  const handleResumeRemove = async () => {
+    setSaving(true)
+    setConfirmDeleteKey(null)
+    try {
+      const isUploaded = (settings.resumeUrl || '').startsWith('/api/resume')
+      if (isUploaded) {
+        const res = await fetch('/api/resume', { method: 'DELETE' })
+        const json = (await res.json()) as { ok?: boolean; error?: string }
+        if (!res.ok) throw new Error(json.error || 'Unable to remove resume.')
+        setSettings((prev) => ({ ...prev, resumeUrl: '', resumeFileName: '' }))
+        notify('ok', 'Uploaded resume removed.')
+        router.refresh()
+      } else {
+        await saveSettings({ resumeUrl: '', resumeFileName: '' })
+      }
+    } catch (err) {
+      notify('err', err instanceof Error ? err.message : 'Unable to remove resume.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // ---- Social Media Profiles CRUD ----
+  const addSocialLink = async () => {
+    const rawUrl = newSocial.url.trim()
+    if (!rawUrl) return notify('err', 'Enter a profile URL first.')
+    const normalized = /^(https?:\/\/|mailto:|tel:)/i.test(rawUrl)
+      ? rawUrl
+      : `https://${rawUrl}`
+    const item: SocialLinkItem = {
+      id: `social-${Date.now()}`,
+      platform: newSocial.platform,
+      label: newSocial.label.trim() || getPlatformLabel(newSocial.platform),
+      url: normalized,
+    }
+    const nextLinks = [...(settings.socialLinks || []), item]
+    setNewSocial({ platform: 'linkedin', label: '', url: '' })
+    await saveSettings({ socialLinks: nextLinks })
+  }
+
+  const saveEditedSocial = async () => {
+    const rawUrl = socialDraft.url.trim()
+    if (!editingSocialId || !rawUrl) return notify('err', 'Profile URL is required.')
+    const normalized = /^(https?:\/\/|mailto:|tel:)/i.test(rawUrl)
+      ? rawUrl
+      : `https://${rawUrl}`
+    const nextLinks = (settings.socialLinks || []).map((l) =>
+      l.id === editingSocialId
+        ? {
+            ...l,
+            platform: socialDraft.platform,
+            label: socialDraft.label.trim() || getPlatformLabel(socialDraft.platform),
+            url: normalized,
+          }
+        : l
+    )
+    setEditingSocialId(null)
+    await saveSettings({ socialLinks: nextLinks })
+  }
+
+  const deleteSocialLink = async (id: string) => {
+    setConfirmDeleteKey(null)
+    const nextLinks = (settings.socialLinks || []).filter((l) => l.id !== id)
+    if (editingSocialId === id) setEditingSocialId(null)
+    await saveSettings({ socialLinks: nextLinks })
+  }
+
+  // ---- Navbar & Footer Links CRUD + Reorder ----
+  const addMenuLink = async (target: 'navLinks' | 'footerLinks') => {
+    const src = target === 'navLinks' ? newNavLink : newFooterLink
+    if (!src.label.trim() || !src.href.trim()) {
+      return notify('err', 'Both label and URL / anchor are required.')
+    }
+    const rawHref = src.href.trim()
+    const href =
+      rawHref.startsWith('#') ||
+      rawHref.startsWith('/') ||
+      /^(https?:\/\/|mailto:|tel:)/i.test(rawHref)
+        ? rawHref
+        : `https://${rawHref}`
+    const item: NavLinkItem = {
+      id: `${target === 'navLinks' ? 'nav' : 'ft'}-${Date.now()}`,
+      label: src.label.trim(),
+      href,
+      external: src.external || /^https?:\/\//i.test(href),
+    }
+    const nextList = [...(settings[target] || []), item]
+    if (target === 'navLinks') setNewNavLink({ label: '', href: '', external: false })
+    else setNewFooterLink({ label: '', href: '', external: false })
+    await saveSettings({ [target]: nextList } as Partial<SiteSettings>)
+  }
+
+  const saveEditedMenuLink = async (target: 'navLinks' | 'footerLinks') => {
+    if (!editingLinkKey || !linkDraft.label.trim() || !linkDraft.href.trim()) {
+      return notify('err', 'Both label and URL / anchor are required.')
+    }
+    const rawHref = linkDraft.href.trim()
+    const href =
+      rawHref.startsWith('#') ||
+      rawHref.startsWith('/') ||
+      /^(https?:\/\/|mailto:|tel:)/i.test(rawHref)
+        ? rawHref
+        : `https://${rawHref}`
+    const nextList = (settings[target] || []).map((item) =>
+      item.id === editingLinkKey
+        ? { ...item, label: linkDraft.label.trim(), href, external: linkDraft.external }
+        : item
+    )
+    setEditingLinkKey(null)
+    await saveSettings({ [target]: nextList } as Partial<SiteSettings>)
+  }
+
+  const moveMenuLink = async (
+    target: 'navLinks' | 'footerLinks',
+    idx: number,
+    dir: -1 | 1
+  ) => {
+    const list = [...(settings[target] || [])]
+    const swapIdx = idx + dir
+    if (swapIdx < 0 || swapIdx >= list.length) return
+    const temp = list[idx]
+    list[idx] = list[swapIdx]
+    list[swapIdx] = temp
+    await saveSettings({ [target]: list } as Partial<SiteSettings>)
+  }
+
+  const deleteMenuLink = async (target: 'navLinks' | 'footerLinks', id: string) => {
+    setConfirmDeleteKey(null)
+    const nextList = (settings[target] || []).filter((item) => item.id !== id)
+    if (editingLinkKey === id) setEditingLinkKey(null)
+    await saveSettings({ [target]: nextList } as Partial<SiteSettings>)
+  }
+
+  const renderMenuManager = (
+    target: 'navLinks' | 'footerLinks',
+    title: string,
+    description: string
+  ) => {
+    const list = settings[target] || []
+    const src = target === 'navLinks' ? newNavLink : newFooterLink
+    const setSrc = target === 'navLinks' ? setNewNavLink : setNewFooterLink
+
+    return (
+      <div className="adm-card">
+        <div className="adm-card-head">
+          <div>
+            <h2>
+              {title} ({list.length})
+            </h2>
+            <p style={{ color: 'var(--muted)', fontSize: 13, marginTop: 2 }}>{description}</p>
+          </div>
+        </div>
+
+        <div className="adm-add-social-bar">
+          <div className="adm-field" style={{ marginBottom: 0 }}>
+            <label className="adm-label">Link Label</label>
+            <input
+              className="adm-input"
+              placeholder="e.g. Case Studies"
+              value={src.label}
+              onChange={(e) => setSrc({ ...src, label: e.target.value })}
+            />
+          </div>
+          <div className="adm-field" style={{ marginBottom: 0 }}>
+            <label className="adm-label">URL or Section (#id)</label>
+            <input
+              className="adm-input"
+              placeholder="#expertise or https://..."
+              value={src.href}
+              onChange={(e) => setSrc({ ...src, href: e.target.value })}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  addMenuLink(target)
+                }
+              }}
+            />
+          </div>
+          <label className="adm-check" style={{ margin: '0 0 10px' }}>
+            <input
+              type="checkbox"
+              checked={src.external}
+              onChange={(e) => setSrc({ ...src, external: e.target.checked })}
+            />
+            New tab
+          </label>
+          <button
+            type="button"
+            className="adm-btn primary"
+            onClick={() => addMenuLink(target)}
+            disabled={saving}
+          >
+            <Plus size={15} /> Add Link
+          </button>
+        </div>
+
+        <div className="adm-item-list">
+          {list.map((link, idx) => {
+            const isEditing = editingLinkKey === link.id
+            return (
+              <div
+                key={link.id}
+                className={`adm-item-row ${isEditing ? 'selected' : ''}`}
+              >
+                {isEditing ? (
+                  <div className="adm-inline-social-row">
+                    <input
+                      className="adm-input"
+                      autoFocus
+                      value={linkDraft.label}
+                      onChange={(e) => setLinkDraft({ ...linkDraft, label: e.target.value })}
+                    />
+                    <input
+                      className="adm-input"
+                      value={linkDraft.href}
+                      onChange={(e) => setLinkDraft({ ...linkDraft, href: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') saveEditedMenuLink(target)
+                        if (e.key === 'Escape') setEditingLinkKey(null)
+                      }}
+                    />
+                    <label className="adm-check" style={{ margin: 0 }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(linkDraft.external)}
+                        onChange={(e) =>
+                          setLinkDraft({ ...linkDraft, external: e.target.checked })
+                        }
+                      />
+                      New tab
+                    </label>
+                    <div className="adm-row-actions">
+                      <button
+                        type="button"
+                        className="adm-btn primary sm"
+                        onClick={() => saveEditedMenuLink(target)}
+                        disabled={saving}
+                      >
+                        <Save size={13} /> Save
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-btn sm"
+                        onClick={() => setEditingLinkKey(null)}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="adm-item-meta">
+                      <h4>{link.label}</h4>
+                      <p>
+                        {link.href}
+                        {link.external ? ' · opens in new tab' : ''}
+                      </p>
+                    </div>
+                    <div className="adm-row-actions">
+                      <button
+                        type="button"
+                        className="adm-btn sm"
+                        title="Move up"
+                        disabled={idx === 0 || saving}
+                        onClick={() => moveMenuLink(target, idx, -1)}
+                      >
+                        <ArrowUp size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-btn sm"
+                        title="Move down"
+                        disabled={idx === list.length - 1 || saving}
+                        onClick={() => moveMenuLink(target, idx, 1)}
+                      >
+                        <ArrowDown size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="adm-btn sm"
+                        onClick={() => {
+                          setConfirmDeleteKey(null)
+                          setEditingLinkKey(link.id)
+                          setLinkDraft({ ...link })
+                        }}
+                      >
+                        <Pencil size={13} /> Edit
+                      </button>
+                      <DeleteButton
+                        itemKey={`${target}-${link.id}`}
+                        confirmKey={confirmDeleteKey}
+                        onRequest={setConfirmDeleteKey}
+                        onCancel={() => setConfirmDeleteKey(null)}
+                        onConfirm={() => deleteMenuLink(target, link.id)}
+                        disabled={saving}
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    )
   }
 
   const renderThemePicker = () => (
@@ -719,6 +1120,20 @@ export default function AdminDashboardClient({ initialData, user }: Props) {
             onClick={() => setTab('about')}
           >
             <UserCheck size={17} /> About &amp; Contact
+          </button>
+          <button
+            type="button"
+            className={tab === 'resume' ? 'active' : ''}
+            onClick={() => setTab('resume')}
+          >
+            <FileText size={17} /> Resume &amp; Socials
+          </button>
+          <button
+            type="button"
+            className={tab === 'navigation' ? 'active' : ''}
+            onClick={() => setTab('navigation')}
+          >
+            <Navigation size={17} /> Navbar &amp; Footer
           </button>
           <button
             type="button"
@@ -1259,6 +1674,16 @@ export default function AdminDashboardClient({ initialData, user }: Props) {
                 </div>
               </div>
 
+              <div className="adm-field">
+                <LogoUploader
+                  label="Company Logo (Upload — auto-resized — or Paste Image URL)"
+                  value={jobDraft.logoUrl || ''}
+                  onChange={(url) => setJobDraft({ ...jobDraft, logoUrl: url })}
+                  onError={(msg) => notify('err', msg)}
+                  fallbackText={jobDraft.company || 'C'}
+                />
+              </div>
+
               <TipTapEditor
                 label="Role Summary"
                 value={jobDraft.summaryHtml}
@@ -1285,11 +1710,22 @@ export default function AdminDashboardClient({ initialData, user }: Props) {
                     key={job._id || job.company}
                     className={`adm-item-row ${selJobId === job._id ? 'selected' : ''}`}
                   >
-                    <div className="adm-item-meta">
-                      <h4>{job.company}</h4>
-                      <p>
-                        {job.period} · {job.role} · Order #{job.order}
-                      </p>
+                    <div className="adm-social-item">
+                      <div className="logo-uploader-preview" style={{ width: 42, height: 42 }}>
+                        {job.logoUrl ? (
+                          <img src={job.logoUrl} alt="" />
+                        ) : (
+                          <span className="logo-uploader-fallback">
+                            {(job.company || '?').slice(0, 1).toUpperCase()}
+                          </span>
+                        )}
+                      </div>
+                      <div className="adm-item-meta">
+                        <h4>{job.company}</h4>
+                        <p>
+                          {job.period} · {job.role} · Order #{job.order}
+                        </p>
+                      </div>
                     </div>
                     <div className="adm-row-actions">
                       <button type="button" className="adm-btn sm" onClick={() => selectJob(job)}>
@@ -1366,6 +1802,40 @@ export default function AdminDashboardClient({ initialData, user }: Props) {
                   <Plus size={15} /> Add Skill
                 </button>
               </div>
+              <div style={{ marginTop: -8, marginBottom: 18, display: 'grid', gap: 12 }}>
+                <div className="adm-grid-2" style={{ alignItems: 'end' }}>
+                  <div className="adm-field" style={{ marginBottom: 0 }}>
+                    <label className="adm-label">Skill Icon (True-Color Preset)</label>
+                    <div className="adm-social-select-wrap">
+                      <span
+                        className="logo-uploader-preview"
+                        style={{ width: 40, height: 40 }}
+                        title="Icon preview"
+                      >
+                        <SkillIcon iconKey={newCompIcon} name={newCompName} size={22} />
+                      </span>
+                      <select
+                        className="adm-select"
+                        value={newCompIcon}
+                        onChange={(e) => setNewCompIcon(e.target.value)}
+                      >
+                        {SKILL_ICON_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <LogoUploader
+                    label="Or Custom Logo (Upload / Image URL)"
+                    value={newCompLogo}
+                    onChange={setNewCompLogo}
+                    onError={(msg) => notify('err', msg)}
+                    fallbackText={newCompName || 'S'}
+                  />
+                </div>
+              </div>
 
               <div className="adm-item-list">
                 {competencies.map((comp) => {
@@ -1376,68 +1846,116 @@ export default function AdminDashboardClient({ initialData, user }: Props) {
                       className={`adm-item-row ${isEditing ? 'selected' : ''}`}
                     >
                       {isEditing ? (
-                        <div className="adm-inline-edit-row">
-                          <input
-                            className="adm-input"
-                            autoFocus
-                            value={inlineCompDraft.name}
-                            onChange={(e) =>
-                              setInlineCompDraft({ ...inlineCompDraft, name: e.target.value })
-                            }
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter') saveInlineCompEdit()
-                              if (e.key === 'Escape') setInlineCompId(null)
-                            }}
-                          />
-                          <select
-                            className="adm-select"
-                            value={inlineCompDraft.category}
-                            onChange={(e) =>
-                              setInlineCompDraft({ ...inlineCompDraft, category: e.target.value })
-                            }
-                          >
-                            {COMP_CATEGORIES.map((c) => (
-                              <option key={c}>{c}</option>
-                            ))}
-                          </select>
-                          <input
-                            className="adm-input"
-                            type="number"
-                            title="Order"
-                            style={{ maxWidth: 82 }}
-                            value={inlineCompDraft.order}
-                            onChange={(e) =>
-                              setInlineCompDraft({
-                                ...inlineCompDraft,
-                                order: Number(e.target.value),
-                              })
-                            }
-                          />
-                          <div className="adm-row-actions">
-                            <button
-                              type="button"
-                              className="adm-btn primary sm"
-                              onClick={saveInlineCompEdit}
-                              disabled={saving}
+                        <div style={{ width: '100%', display: 'grid', gap: 10 }}>
+                          <div className="adm-inline-edit-row">
+                            <input
+                              className="adm-input"
+                              autoFocus
+                              value={inlineCompDraft.name}
+                              onChange={(e) =>
+                                setInlineCompDraft({ ...inlineCompDraft, name: e.target.value })
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') saveInlineCompEdit()
+                                if (e.key === 'Escape') setInlineCompId(null)
+                              }}
+                            />
+                            <select
+                              className="adm-select"
+                              value={inlineCompDraft.category}
+                              onChange={(e) =>
+                                setInlineCompDraft({ ...inlineCompDraft, category: e.target.value })
+                              }
                             >
-                              <Save size={13} /> Save
-                            </button>
-                            <button
-                              type="button"
-                              className="adm-btn sm"
-                              onClick={() => setInlineCompId(null)}
-                            >
-                              <X size={13} />
-                            </button>
+                              {COMP_CATEGORIES.map((c) => (
+                                <option key={c}>{c}</option>
+                              ))}
+                            </select>
+                            <input
+                              className="adm-input"
+                              type="number"
+                              title="Order"
+                              style={{ maxWidth: 82 }}
+                              value={inlineCompDraft.order}
+                              onChange={(e) =>
+                                setInlineCompDraft({
+                                  ...inlineCompDraft,
+                                  order: Number(e.target.value),
+                                })
+                              }
+                            />
+                            <div className="adm-row-actions">
+                              <button
+                                type="button"
+                                className="adm-btn primary sm"
+                                onClick={saveInlineCompEdit}
+                                disabled={saving}
+                              >
+                                <Save size={13} /> Save
+                              </button>
+                              <button
+                                type="button"
+                                className="adm-btn sm"
+                                onClick={() => setInlineCompId(null)}
+                              >
+                                <X size={13} />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="adm-grid-2" style={{ alignItems: 'center' }}>
+                            <div className="adm-social-select-wrap">
+                              <span
+                                className="logo-uploader-preview"
+                                style={{ width: 36, height: 36 }}
+                                title="True-color icon preview"
+                              >
+                                <SkillIcon
+                                  iconKey={inlineCompDraft.icon}
+                                  name={inlineCompDraft.name}
+                                  size={20}
+                                />
+                              </span>
+                              <select
+                                className="adm-select"
+                                value={inlineCompDraft.icon || 'auto'}
+                                onChange={(e) =>
+                                  setInlineCompDraft({ ...inlineCompDraft, icon: e.target.value })
+                                }
+                              >
+                                {SKILL_ICON_OPTIONS.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <LogoUploader
+                              compact
+                              value={inlineCompDraft.logoUrl || ''}
+                              onChange={(url) =>
+                                setInlineCompDraft({ ...inlineCompDraft, logoUrl: url })
+                              }
+                              onError={(msg) => notify('err', msg)}
+                              fallbackText={inlineCompDraft.name || 'S'}
+                            />
                           </div>
                         </div>
                       ) : (
                         <>
-                          <div className="adm-item-meta">
-                            <h4>{comp.name}</h4>
-                            <p>
-                              {comp.category} · Order #{comp.order}
-                            </p>
+                          <div className="adm-social-item">
+                            <div className="logo-uploader-preview" style={{ width: 36, height: 36 }}>
+                              {comp.logoUrl ? (
+                                <img src={comp.logoUrl} alt="" />
+                              ) : (
+                                <SkillIcon iconKey={comp.icon} name={comp.name} size={20} />
+                              )}
+                            </div>
+                            <div className="adm-item-meta">
+                              <h4>{comp.name}</h4>
+                              <p>
+                                {comp.category} · Order #{comp.order}
+                              </p>
+                            </div>
                           </div>
                           <div className="adm-row-actions">
                             <button
@@ -1773,6 +2291,389 @@ export default function AdminDashboardClient({ initialData, user }: Props) {
                 </button>
               </div>
             </div>
+          </>
+        )}
+
+        {/* RESUME & SOCIALS */}
+        {tab === 'resume' && (
+          <>
+            <div className="adm-header">
+              <div>
+                <small>Resume &amp; Social Profiles</small>
+                <h1>Resume Upload &amp; Social Links</h1>
+                <p>Upload your PDF/DOC resume (or paste a link) and manage social media profile icons.</p>
+              </div>
+              <button
+                type="button"
+                className="adm-btn primary"
+                onClick={() => saveSettings()}
+                disabled={saving}
+              >
+                <Save size={15} /> {saving ? 'Saving…' : 'Save Changes'}
+              </button>
+            </div>
+
+            {/* Resume Card */}
+            <div className="adm-card">
+              <div className="adm-card-head">
+                <h2 style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                  <FileText size={18} style={{ color: 'var(--sea)' }} /> Resume / CV
+                </h2>
+              </div>
+
+              <div className="adm-upload-box">
+                <input
+                  ref={resumeInputRef}
+                  type="file"
+                  accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  style={{ display: 'none' }}
+                  onChange={(e) => handleResumeUpload(e.target.files?.[0])}
+                />
+                <div className="adm-upload-info">
+                  <strong>
+                    {settings.resumeFileName
+                      ? `Uploaded: ${settings.resumeFileName}`
+                      : settings.resumeUrl
+                      ? 'External resume link active'
+                      : 'Upload your resume file'}
+                  </strong>
+                  <span>PDF, DOC, or DOCX up to 8 MB. Saved directly in your database.</span>
+                </div>
+                <div className="adm-row-actions">
+                  <button
+                    type="button"
+                    className="adm-btn primary sm"
+                    onClick={() => resumeInputRef.current?.click()}
+                    disabled={uploadingResume}
+                  >
+                    <Upload size={14} />{' '}
+                    {uploadingResume
+                      ? 'Uploading…'
+                      : settings.resumeUrl
+                      ? 'Replace File'
+                      : 'Upload Resume'}
+                  </button>
+                  {settings.resumeUrl && (
+                    <a
+                      href={settings.resumeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="adm-btn sm"
+                    >
+                      <Download size={14} /> Preview
+                    </a>
+                  )}
+                  {settings.resumeUrl && (
+                    <DeleteButton
+                      itemKey="resume-main"
+                      confirmKey={confirmDeleteKey}
+                      onRequest={setConfirmDeleteKey}
+                      onCancel={() => setConfirmDeleteKey(null)}
+                      onConfirm={handleResumeRemove}
+                      disabled={saving}
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="adm-grid-2" style={{ marginTop: 18 }}>
+                <div className="adm-field" style={{ marginBottom: 0 }}>
+                  <label className="adm-label">Or Paste External Resume Link</label>
+                  <input
+                    className="adm-input"
+                    placeholder="https://drive.google.com/file/d/..."
+                    value={settings.resumeUrl}
+                    onChange={(e) =>
+                      setSettings({
+                        ...settings,
+                        resumeUrl: e.target.value,
+                        resumeFileName: e.target.value.startsWith('/api/resume')
+                          ? settings.resumeFileName
+                          : '',
+                      })
+                    }
+                  />
+                </div>
+                <div className="adm-field" style={{ marginBottom: 0 }}>
+                  <label className="adm-label">Button Label</label>
+                  <input
+                    className="adm-input"
+                    placeholder="Download Resume"
+                    value={settings.resumeLabel}
+                    onChange={(e) => setSettings({ ...settings, resumeLabel: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="adm-save-bar">
+                <span>Leave link empty to hide the resume button on your portfolio.</span>
+                <button
+                  type="button"
+                  className="adm-btn primary sm"
+                  onClick={() => saveSettings()}
+                  disabled={saving}
+                >
+                  <Save size={14} /> Save Resume Settings
+                </button>
+              </div>
+            </div>
+
+            {/* Social Media Profiles Card */}
+            <div className="adm-card">
+              <div className="adm-card-head">
+                <h2 style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                  <Share2 size={18} style={{ color: 'var(--sea)' }} /> Social Media Profiles (
+                  {(settings.socialLinks || []).length})
+                </h2>
+              </div>
+
+              <div className="adm-add-social-bar">
+                <div className="adm-field" style={{ marginBottom: 0 }}>
+                  <label className="adm-label">Platform &amp; Icon</label>
+                  <div className="adm-social-select-wrap">
+                    <span className="adm-social-preview-icon">
+                      <SocialIcon platform={newSocial.platform} size={17} />
+                    </span>
+                    <select
+                      className="adm-select"
+                      value={newSocial.platform}
+                      onChange={(e) =>
+                        setNewSocial({
+                          ...newSocial,
+                          platform: e.target.value as SocialPlatformKey,
+                        })
+                      }
+                    >
+                      {SOCIAL_PLATFORM_OPTIONS.map((p) => (
+                        <option key={p.value} value={p.value}>
+                          {p.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="adm-field" style={{ marginBottom: 0 }}>
+                  <label className="adm-label">Label (optional)</label>
+                  <input
+                    className="adm-input"
+                    placeholder={getPlatformLabel(newSocial.platform)}
+                    value={newSocial.label}
+                    onChange={(e) => setNewSocial({ ...newSocial, label: e.target.value })}
+                  />
+                </div>
+                <div className="adm-field" style={{ marginBottom: 0 }}>
+                  <label className="adm-label">Profile URL</label>
+                  <input
+                    className="adm-input"
+                    placeholder={
+                      SOCIAL_PLATFORM_OPTIONS.find((p) => p.value === newSocial.platform)
+                        ?.placeholder || 'https://...'
+                    }
+                    value={newSocial.url}
+                    onChange={(e) => setNewSocial({ ...newSocial, url: e.target.value })}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault()
+                        addSocialLink()
+                      }
+                    }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  className="adm-btn primary"
+                  onClick={addSocialLink}
+                  disabled={saving}
+                >
+                  <Plus size={15} /> Add Profile
+                </button>
+              </div>
+
+              {(settings.socialLinks || []).length === 0 ? (
+                <p style={{ color: 'var(--muted)', fontSize: 13.5, marginTop: 8 }}>
+                  No social profiles added yet. Choose a platform above and paste your profile link.
+                </p>
+              ) : (
+                <div className="adm-item-list">
+                  {(settings.socialLinks || []).map((link) => {
+                    const isEditing = editingSocialId === link.id
+                    return (
+                      <div
+                        key={link.id}
+                        className={`adm-item-row ${isEditing ? 'selected' : ''}`}
+                      >
+                        {isEditing ? (
+                          <div className="adm-inline-social-row">
+                            <select
+                              className="adm-select"
+                              value={socialDraft.platform}
+                              onChange={(e) =>
+                                setSocialDraft({
+                                  ...socialDraft,
+                                  platform: e.target.value as SocialPlatformKey,
+                                })
+                              }
+                            >
+                              {SOCIAL_PLATFORM_OPTIONS.map((p) => (
+                                <option key={p.value} value={p.value}>
+                                  {p.label}
+                                </option>
+                              ))}
+                            </select>
+                            <input
+                              className="adm-input"
+                              placeholder="Label"
+                              value={socialDraft.label}
+                              onChange={(e) =>
+                                setSocialDraft({ ...socialDraft, label: e.target.value })
+                              }
+                            />
+                            <input
+                              className="adm-input"
+                              placeholder="https://..."
+                              value={socialDraft.url}
+                              onChange={(e) =>
+                                setSocialDraft({ ...socialDraft, url: e.target.value })
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') saveEditedSocial()
+                                if (e.key === 'Escape') setEditingSocialId(null)
+                              }}
+                            />
+                            <div className="adm-row-actions">
+                              <button
+                                type="button"
+                                className="adm-btn primary sm"
+                                onClick={saveEditedSocial}
+                                disabled={saving}
+                              >
+                                <Save size={13} /> Save
+                              </button>
+                              <button
+                                type="button"
+                                className="adm-btn sm"
+                                onClick={() => setEditingSocialId(null)}
+                              >
+                                <X size={13} />
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="adm-social-item">
+                              <span className="adm-social-preview-icon">
+                                <SocialIcon platform={link.platform} size={18} />
+                              </span>
+                              <div className="adm-item-meta">
+                                <h4>{link.label || getPlatformLabel(link.platform)}</h4>
+                                <p>{link.url}</p>
+                              </div>
+                            </div>
+                            <div className="adm-row-actions">
+                              <button
+                                type="button"
+                                className="adm-btn sm"
+                                onClick={() => {
+                                  setConfirmDeleteKey(null)
+                                  setEditingSocialId(link.id)
+                                  setSocialDraft({ ...link })
+                                }}
+                              >
+                                <Pencil size={13} /> Edit
+                              </button>
+                              <DeleteButton
+                                itemKey={`social-${link.id}`}
+                                confirmKey={confirmDeleteKey}
+                                onRequest={setConfirmDeleteKey}
+                                onCancel={() => setConfirmDeleteKey(null)}
+                                onConfirm={() => deleteSocialLink(link.id)}
+                                disabled={saving}
+                              />
+                            </div>
+                          </>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {/* NAVBAR & FOOTER */}
+        {tab === 'navigation' && (
+          <>
+            <div className="adm-header">
+              <div>
+                <small>Menus &amp; Links</small>
+                <h1>Navbar &amp; Footer Links</h1>
+                <p>Add, edit, reorder, or remove links in both the top navbar and footer.</p>
+              </div>
+              <button
+                type="button"
+                className="adm-btn primary"
+                onClick={() => saveSettings()}
+                disabled={saving}
+              >
+                <Save size={15} /> {saving ? 'Saving…' : 'Save Changes'}
+              </button>
+            </div>
+
+            {renderMenuManager(
+              'navLinks',
+              'Navbar Menu Links',
+              'Displayed in the top navigation bar (hides on scroll down, shows on scroll up).'
+            )}
+
+            <div className="adm-card">
+              <div className="adm-card-head">
+                <h2>Navbar Action Button &amp; Footer Note</h2>
+              </div>
+              <div className="adm-grid-2">
+                <div className="adm-field">
+                  <label className="adm-label">Button Label</label>
+                  <input
+                    className="adm-input"
+                    value={settings.navCtaLabel}
+                    onChange={(e) => setSettings({ ...settings, navCtaLabel: e.target.value })}
+                  />
+                </div>
+                <div className="adm-field">
+                  <label className="adm-label">Button URL / Anchor</label>
+                  <input
+                    className="adm-input"
+                    placeholder="#contact or https://..."
+                    value={settings.navCtaHref}
+                    onChange={(e) => setSettings({ ...settings, navCtaHref: e.target.value })}
+                  />
+                </div>
+              </div>
+              <div className="adm-field" style={{ marginBottom: 0 }}>
+                <label className="adm-label">Footer Copyright / Note</label>
+                <input
+                  className="adm-input"
+                  value={settings.footerNote}
+                  onChange={(e) => setSettings({ ...settings, footerNote: e.target.value })}
+                />
+              </div>
+              <div className="adm-save-bar">
+                <span>Click Save Changes to update the button and footer text.</span>
+                <button
+                  type="button"
+                  className="adm-btn primary sm"
+                  onClick={() => saveSettings()}
+                  disabled={saving}
+                >
+                  <Save size={14} /> Save Changes
+                </button>
+              </div>
+            </div>
+
+            {renderMenuManager(
+              'footerLinks',
+              'Footer Navigation Links',
+              'Shown under the Navigation column in the enhanced footer.'
+            )}
           </>
         )}
 

@@ -19,10 +19,62 @@ import {
   Home as HomeIcon,
   Sun,
   Moon,
+  FileDown,
 } from 'lucide-react'
 import type { PortfolioData, ThemeMode } from '@/types/portfolio'
 import CinematicScene from './CinematicScene'
 import { ExpertiseIcon } from './IconMap'
+import { SocialIcon, getPlatformLabel } from './SocialIcon'
+import { SkillIcon } from './SkillIcon'
+
+function getMonogram(name: string): string {
+  const words = name
+    .replace(/[^a-zA-Z0-9 ]+/g, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter((w) => w && !['pvt', 'ltd', 'private', 'limited', 'inc', 'llc', 'india'].includes(w.toLowerCase()))
+  if (words.length === 0) return name.slice(0, 1).toUpperCase() || 'C'
+  if (words.length === 1) {
+    const w = words[0]
+    if (w.length >= 2 && w[0] === w[0].toLowerCase() && w[1] === w[1].toUpperCase()) {
+      return w.slice(0, 2)
+    }
+    return w.slice(0, 1).toUpperCase()
+  }
+  return `${words[0][0]}${words[1][0]}`.toUpperCase()
+}
+
+function getHighlightItems(html: string): string[] {
+  if (!html) return []
+  const matches = html.match(/<li[^>]*>([\s\S]*?)<\/li>/gi)
+  if (!matches || matches.length === 0) return []
+  return matches
+    .map((m) => m.replace(/^<li[^>]*>/i, '').replace(/<\/li>$/i, '').trim())
+    .filter(Boolean)
+}
+
+function CompanyLogoBadge({
+  company,
+  logoUrl,
+  size = 'sm',
+}: {
+  company: string
+  logoUrl?: string
+  size?: 'sm' | 'lg'
+}) {
+  if (logoUrl) {
+    return (
+      <span className={`exp-logo-badge ${size} has-img`}>
+        <img src={logoUrl} alt={`${company} logo`} loading="lazy" />
+      </span>
+    )
+  }
+  return (
+    <span className={`exp-logo-badge ${size} monogram`} aria-hidden="true">
+      {getMonogram(company)}
+    </span>
+  )
+}
 
 const CHAPTERS = [
   { id: 'home', code: '00', label: 'Summit' },
@@ -95,6 +147,8 @@ export default function PortfolioClient({ data }: { data: PortfolioData }) {
 
   const [theme, setTheme] = useState<ThemeMode>(initialTheme)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [navHidden, setNavHidden] = useState(false)
+  const lastScrollYRef = useRef(0)
   const [activeChapter, setActiveChapter] = useState('home')
   const [scrollPct, setScrollPct] = useState(0)
   const [introDone, setIntroDone] = useState(false)
@@ -208,9 +262,25 @@ export default function PortfolioClient({ data }: { data: PortfolioData }) {
 
     const updateParallaxAndVisibility = () => {
       const vh = window.innerHeight || 1
+      const currentY = Math.max(0, window.scrollY)
+      const prevY = lastScrollYRef.current
+      const delta = currentY - prevY
+
+      // Smart navbar: hide on scroll down past top threshold, reveal on scroll up
+      if (currentY < 90) {
+        setNavHidden(false)
+      } else if (delta > 6) {
+        setNavHidden(true)
+      } else if (delta < -6) {
+        setNavHidden(false)
+      }
+      if (Math.abs(delta) > 6 || currentY < 90) {
+        lastScrollYRef.current = currentY
+      }
+
       const heroEl = document.querySelector<HTMLElement>('.intro')
       if (heroEl && !reduceMotion) {
-        const y = Math.max(0, window.scrollY)
+        const y = currentY
         if (y < vh * 0.95) {
           const ratio = Math.min(1, y / (vh * 0.95))
           heroEl.style.transform = `translate3d(0, ${y * 0.14}px, 0)`
@@ -353,21 +423,34 @@ export default function PortfolioClient({ data }: { data: PortfolioData }) {
         milestoneCount={Math.max(4, experiences.length)}
       />
 
-      {/* Fixed Header with Scroll Hairline + Theme Preview Toggle */}
-      <header>
+      {/* Fixed Smart Header: hides on scroll down, returns on scroll up */}
+      <header className={navHidden && !menuOpen ? 'nav-hidden' : ''}>
         <div className="wrap bar">
           <Logo brandName={settings.brandName} />
           <nav id="nav" className={menuOpen ? 'show' : ''}>
-            {CHAPTERS.slice(0, 5).map((c) => (
-              <a
-                key={c.id}
-                className={activeChapter === c.id ? 'active' : ''}
-                href={`#${c.id}`}
-                onClick={(e) => handleAnchorClick(e, c.id)}
-              >
-                {c.label}
-              </a>
-            ))}
+            {(settings.navLinks || []).map((link) => {
+              const isHash = link.href.startsWith('#')
+              const hashId = isHash ? link.href.slice(1) : undefined
+              const isExternal = Boolean(link.external) || /^https?:\/\//i.test(link.href)
+              return (
+                <a
+                  key={link.id}
+                  className={hashId && activeChapter === hashId ? 'active' : ''}
+                  href={link.href}
+                  target={isExternal && !isHash ? '_blank' : undefined}
+                  rel={isExternal && !isHash ? 'noopener noreferrer' : undefined}
+                  onClick={(e) => {
+                    if (isHash && hashId) {
+                      handleAnchorClick(e, hashId)
+                    } else {
+                      setMenuOpen(false)
+                    }
+                  }}
+                >
+                  {link.label}
+                </a>
+              )
+            })}
           </nav>
           <div className="header-actions">
             <button
@@ -380,11 +463,26 @@ export default function PortfolioClient({ data }: { data: PortfolioData }) {
               {theme === 'light' ? <Moon size={16} /> : <Sun size={16} />}
             </button>
             <a
-              href="#contact"
+              href={settings.navCtaHref || '#contact'}
               className="talk"
-              onClick={(e) => handleAnchorClick(e, 'contact')}
+              target={
+                /^https?:\/\//i.test(settings.navCtaHref || '') ? '_blank' : undefined
+              }
+              rel={
+                /^https?:\/\//i.test(settings.navCtaHref || '')
+                  ? 'noopener noreferrer'
+                  : undefined
+              }
+              onClick={(e) => {
+                const href = settings.navCtaHref || '#contact'
+                if (href.startsWith('#')) {
+                  handleAnchorClick(e, href.slice(1))
+                } else {
+                  setMenuOpen(false)
+                }
+              }}
             >
-              Let’s talk <ArrowUpRight size={16} />
+              {settings.navCtaLabel || 'Let’s talk'} <ArrowUpRight size={16} />
             </a>
             <button
               type="button"
@@ -462,6 +560,16 @@ export default function PortfolioClient({ data }: { data: PortfolioData }) {
                 >
                   {settings.heroSecondaryCtaLabel || 'Explore journey'} <ArrowDown size={17} />
                 </a>
+                {settings.resumeUrl && (
+                  <a
+                    className="secondary resume-cta"
+                    href={settings.resumeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <FileDown size={17} /> {settings.resumeLabel || 'Download Resume'}
+                  </a>
+                )}
               </div>
               <div className="scroll-cue">
                 <span className="cue-line" /> Scroll to explore
@@ -572,109 +680,154 @@ export default function PortfolioClient({ data }: { data: PortfolioData }) {
             )}
           </div>
 
-          {activeJob && (
-            <div className="exp-showcase reveal">
-              {/* Left Selector Rail: fixed 6-slot window that swaps cleanly via Prev/Next */}
-              <div className="exp-rail-wrap">
-                <div
-                  key={`exp-page-${safeExpPage}`}
-                  className="exp-rail"
-                  role="tablist"
-                  aria-label="Career timeline"
-                >
-                  {pagedExperiences.map(({ job, globalIdx }) => {
-                    const isActive = globalIdx === safeJobIdx
-                    return (
+          {activeJob && (() => {
+            const highlights = getHighlightItems(activeJob.highlightsHtml || '')
+            // Only pull the final item into a full-width spotlight bar when the count is odd (zero orphan cards!)
+            const hasSpotlight = highlights.length % 2 === 1
+            const gridItems = hasSpotlight ? highlights.slice(0, -1) : highlights
+            const spotlightItem = hasSpotlight ? highlights[highlights.length - 1] : null
+
+            return (
+              <div className="exp-showcase reveal">
+                {/* Left Timeline Spine + Fixed 6-Slot Logo Rail */}
+                <div className="exp-rail-wrap">
+                  <div className="exp-rail-timeline">
+                    <div className="exp-rail-spine" aria-hidden="true" />
+                    <div
+                      key={`exp-page-${safeExpPage}`}
+                      className="exp-rail"
+                      role="tablist"
+                      aria-label="Career timeline"
+                    >
+                      {pagedExperiences.map(({ job, globalIdx }) => {
+                        const isActive = globalIdx === safeJobIdx
+                        return (
+                          <button
+                            key={job._id || `${job.company}-${globalIdx}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            className={`exp-tab ${isActive ? 'active' : ''}`}
+                            onClick={() => selectJob(globalIdx)}
+                          >
+                            <span className="exp-tab-dot" aria-hidden="true" />
+                            <CompanyLogoBadge company={job.company} logoUrl={job.logoUrl} size="sm" />
+                            <div className="exp-tab-content">
+                              <div className="exp-tab-top">
+                                <time>{job.period}</time>
+                                <span className="exp-tab-idx">
+                                  {String(globalIdx + 1).padStart(2, '0')}
+                                </span>
+                              </div>
+                              <strong className="exp-tab-company">{job.company}</strong>
+                              <span className="exp-tab-role">{job.role}</span>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {expPageCount > 1 && (
+                    <div className="exp-rail-pager" aria-label="Experience pages">
                       <button
-                        key={job._id || `${job.company}-${globalIdx}`}
                         type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        className={`exp-tab ${isActive ? 'active' : ''}`}
-                        onClick={() => selectJob(globalIdx)}
+                        className="pager-btn"
+                        onClick={() => goExpPage(safeExpPage - 1)}
+                        disabled={safeExpPage === 0}
                       >
-                        <span className="exp-tab-bar" aria-hidden="true" />
-                        <div className="exp-tab-top">
-                          <time>{job.period}</time>
-                          <span className="exp-tab-idx">
-                            {String(globalIdx + 1).padStart(2, '0')}
-                          </span>
-                        </div>
-                        <strong className="exp-tab-company">{job.company}</strong>
-                        <span className="exp-tab-role">{job.role}</span>
+                        <ChevronLeft size={15} /> Prev
                       </button>
-                    )
-                  })}
-                </div>
-
-                {expPageCount > 1 && (
-                  <div className="exp-rail-pager" aria-label="Experience pages">
-                    <button
-                      type="button"
-                      className="pager-btn"
-                      onClick={() => goExpPage(safeExpPage - 1)}
-                      disabled={safeExpPage === 0}
-                    >
-                      <ChevronLeft size={15} /> Prev
-                    </button>
-                    <span className="pager-info">
-                      {safeExpPage + 1} / {expPageCount}
-                    </span>
-                    <button
-                      type="button"
-                      className="pager-btn"
-                      onClick={() => goExpPage(safeExpPage + 1)}
-                      disabled={safeExpPage >= expPageCount - 1}
-                    >
-                      Next <ChevronRight size={15} />
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* Right Active Role Stage Card */}
-              <div
-                key={activeJob._id || `${activeJob.company}-${safeJobIdx}`}
-                className="exp-stage glass-panel"
-                role="tabpanel"
-              >
-                <div className="exp-stage-top">
-                  <div className="exp-badges">
-                    <span className="exp-period-pill">{activeJob.period}</span>
-                    {activeJob.location && (
-                      <span className="exp-loc-pill">
-                        <MapPin size={12} /> {activeJob.location}
+                      <span className="pager-info">
+                        {safeExpPage + 1} / {expPageCount}
                       </span>
-                    )}
-                  </div>
-                  <span className="exp-stage-num">
-                    {String(safeJobIdx + 1).padStart(2, '0')}
-                  </span>
+                      <button
+                        type="button"
+                        className="pager-btn"
+                        onClick={() => goExpPage(safeExpPage + 1)}
+                        disabled={safeExpPage >= expPageCount - 1}
+                      >
+                        Next <ChevronRight size={15} />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                <h3 className="exp-stage-company">{activeJob.company}</h3>
-                <div className="exp-stage-role">{activeJob.role}</div>
+                {/* Right Reference-Style Stage Card */}
+                <div
+                  key={activeJob._id || `${activeJob.company}-${safeJobIdx}`}
+                  className="exp-stage glass-panel"
+                  role="tabpanel"
+                >
+                  <div className="exp-stage-head">
+                    <div className="exp-stage-head-left">
+                      <div className="exp-badges">
+                        <span className="exp-period-pill">{activeJob.period}</span>
+                        {activeJob.location && (
+                          <span className="exp-loc-pill">
+                            <MapPin size={12} /> {activeJob.location}
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="exp-stage-company">{activeJob.company}</h3>
+                      <div className="exp-stage-role">{activeJob.role}</div>
+                      <span className="exp-role-underline" aria-hidden="true" />
+                    </div>
 
-                {activeJob.summaryHtml && (
-                  <div
-                    className="vn-prose exp-stage-summary"
-                    dangerouslySetInnerHTML={{ __html: activeJob.summaryHtml }}
-                  />
-                )}
+                    <div className="exp-stage-brand">
+                      <CompanyLogoBadge
+                        company={activeJob.company}
+                        logoUrl={activeJob.logoUrl}
+                        size="lg"
+                      />
+                    </div>
+                  </div>
 
-                {activeJob.highlightsHtml && (
-                  <div className="exp-stage-divider" />
-                )}
+                  {activeJob.summaryHtml && (
+                    <div
+                      className="vn-prose exp-stage-summary"
+                      dangerouslySetInnerHTML={{ __html: activeJob.summaryHtml }}
+                    />
+                  )}
 
-                {activeJob.highlightsHtml && (
-                  <div
-                    className="vn-prose exp-stage-highlights"
-                    dangerouslySetInnerHTML={{ __html: activeJob.highlightsHtml }}
-                  />
-                )}
+                  {highlights.length > 0 ? (
+                    <div className="exp-highlights-wrap">
+                      <div className="exp-hl-grid">
+                        {gridItems.map((html, idx) => (
+                          <div key={idx} className="exp-hl-card">
+                            <span className="exp-hl-dot" aria-hidden="true" />
+                            <div
+                              className="vn-prose exp-hl-text"
+                              dangerouslySetInnerHTML={{ __html: html }}
+                            />
+                          </div>
+                        ))}
+                      </div>
+
+                      {spotlightItem && (
+                        <div className="exp-spotlight">
+                          <div
+                            className="exp-spotlight-text"
+                            dangerouslySetInnerHTML={{ __html: spotlightItem }}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    activeJob.highlightsHtml && (
+                      <>
+                        <div className="exp-stage-divider" />
+                        <div
+                          className="vn-prose exp-stage-highlights"
+                          dangerouslySetInnerHTML={{ __html: activeJob.highlightsHtml }}
+                        />
+                      </>
+                    )
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )
+          })()}
         </section>
 
         {/* 03 / EDUCATION & TECHNICAL CORE COMPETENCIES */}
@@ -712,7 +865,18 @@ export default function PortfolioClient({ data }: { data: PortfolioData }) {
               <div className="competency-grid">
                 {visibleCompetencies.map((comp, idx) => (
                   <div key={comp._id || `${comp.name}-${idx}`} className="comp-chip">
-                    <span className="comp-dot" aria-hidden="true" />
+                    <span className="comp-icon-wrap" aria-hidden="true">
+                      {comp.logoUrl ? (
+                        <img
+                          src={comp.logoUrl}
+                          alt=""
+                          className="comp-logo"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <SkillIcon iconKey={comp.icon} name={comp.name} size={18} />
+                      )}
+                    </span>
                     <span>{comp.name}</span>
                   </div>
                 ))}
@@ -861,6 +1025,23 @@ export default function PortfolioClient({ data }: { data: PortfolioData }) {
                     {settings.email} <ArrowUpRight size={28} />
                   </a>
                 )}
+                {settings.socialLinks && settings.socialLinks.length > 0 && (
+                  <div className="social-row" aria-label="Social media profiles">
+                    {settings.socialLinks.map((social) => (
+                      <a
+                        key={social.id}
+                        href={social.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="social-pill"
+                        title={social.label || getPlatformLabel(social.platform)}
+                      >
+                        <SocialIcon platform={social.platform} size={17} />
+                        <span>{social.label || getPlatformLabel(social.platform)}</span>
+                      </a>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="contact-channels">
@@ -927,6 +1108,24 @@ export default function PortfolioClient({ data }: { data: PortfolioData }) {
                   </a>
                 )}
 
+                {settings.resumeUrl && (
+                  <a
+                    className="channel-tile resume-tile"
+                    href={settings.resumeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <span className="channel-icon">
+                      <FileDown size={18} />
+                    </span>
+                    <div>
+                      <small>Resume / CV</small>
+                      <strong>{settings.resumeLabel || 'Download Resume'}</strong>
+                    </div>
+                    <ArrowUpRight size={16} className="channel-arrow" />
+                  </a>
+                )}
+
                 {settings.location && (
                   <div className="channel-tile static">
                     <span className="channel-icon">
@@ -944,13 +1143,53 @@ export default function PortfolioClient({ data }: { data: PortfolioData }) {
         </section>
       </main>
 
+      {/* Restored Sleek Compact Footer with Dynamic Links & Social Icons */}
       <footer className="wrap bar footer-bar" onClick={(e) => handleAnchorClick(e)}>
         <div className="footer-left">
           <Logo brandName={settings.brandName} />
           <span className="footer-note">{settings.footerNote}</span>
         </div>
+
+        {settings.footerLinks && settings.footerLinks.length > 0 && (
+          <nav className="footer-nav" aria-label="Footer navigation">
+            {settings.footerLinks.map((link) => {
+              const isHash = link.href.startsWith('#')
+              const isExternal = Boolean(link.external) || /^https?:\/\//i.test(link.href)
+              return (
+                <a
+                  key={link.id}
+                  href={link.href}
+                  target={isExternal && !isHash ? '_blank' : undefined}
+                  rel={isExternal && !isHash ? 'noopener noreferrer' : undefined}
+                >
+                  {link.label}
+                </a>
+              )
+            })}
+          </nav>
+        )}
+
         <div className="footer-right">
-          <a href="#home">Back to top ↑</a>
+          {settings.socialLinks && settings.socialLinks.length > 0 && (
+            <div className="footer-socials" aria-label="Social media links">
+              {settings.socialLinks.map((social) => (
+                <a
+                  key={social.id}
+                  href={social.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="footer-social-btn"
+                  aria-label={social.label || getPlatformLabel(social.platform)}
+                  title={social.label || getPlatformLabel(social.platform)}
+                >
+                  <SocialIcon platform={social.platform} size={15} />
+                </a>
+              ))}
+            </div>
+          )}
+          <a href="#home" className="footer-back-top">
+            Back to top ↑
+          </a>
         </div>
       </footer>
     </>

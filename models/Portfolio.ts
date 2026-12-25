@@ -9,6 +9,45 @@ const StatSchema = new Schema(
   { _id: false }
 )
 
+const NavLinkSchema = new Schema(
+  {
+    id: { type: String, required: true, trim: true },
+    label: { type: String, required: true, trim: true },
+    href: { type: String, required: true, trim: true },
+    external: { type: Boolean, default: false },
+  },
+  { _id: false }
+)
+
+const SocialLinkSchema = new Schema(
+  {
+    id: { type: String, required: true, trim: true },
+    platform: {
+      type: String,
+      enum: [
+        'linkedin',
+        'instagram',
+        'twitter',
+        'facebook',
+        'youtube',
+        'github',
+        'whatsapp',
+        'telegram',
+        'medium',
+        'behance',
+        'dribbble',
+        'pinterest',
+        'threads',
+        'website',
+      ],
+      default: 'linkedin',
+    },
+    label: { type: String, default: '', trim: true },
+    url: { type: String, required: true, trim: true },
+  },
+  { _id: false }
+)
+
 const SiteSettingsSchema = new Schema(
   {
     key: { type: String, default: 'main', unique: true, index: true },
@@ -47,6 +86,14 @@ const SiteSettingsSchema = new Schema(
     phonePrimary: { type: String, default: '' },
     phoneSecondary: { type: String, default: '' },
     website: { type: String, default: '' },
+    resumeUrl: { type: String, default: '' },
+    resumeLabel: { type: String, default: 'Download Resume' },
+    resumeFileName: { type: String, default: '' },
+    socialLinks: { type: [SocialLinkSchema], default: [] },
+    navLinks: { type: [NavLinkSchema], default: [] },
+    navCtaLabel: { type: String, default: 'Let’s talk' },
+    navCtaHref: { type: String, default: '#contact' },
+    footerLinks: { type: [NavLinkSchema], default: [] },
     footerNote: { type: String, default: '' },
   },
   { timestamps: true, collection: 'site_settings' }
@@ -74,6 +121,7 @@ const ExperienceSchema = new Schema(
     period: { type: String, required: true, trim: true },
     company: { type: String, required: true, trim: true },
     role: { type: String, required: true, trim: true },
+    logoUrl: { type: String, default: '', trim: true },
     location: { type: String, default: 'India', trim: true },
     summaryHtml: { type: String, default: '' },
     highlightsHtml: { type: String, default: '' },
@@ -99,6 +147,8 @@ const CompetencySchema = new Schema(
   {
     name: { type: String, required: true, trim: true },
     category: { type: String, default: 'Core SEO', trim: true },
+    logoUrl: { type: String, default: '', trim: true },
+    icon: { type: String, default: 'auto', trim: true },
     order: { type: Number, default: 0, index: true },
   },
   { timestamps: true, collection: 'competencies' }
@@ -129,6 +179,29 @@ const AdminUserSchema = new Schema(
   { timestamps: true, collection: 'admin_users' }
 )
 
+// 8. Uploaded Resume File (stored in MongoDB so uploads persist across serverless/restarts)
+const ResumeFileSchema = new Schema(
+  {
+    key: { type: String, default: 'main', unique: true, index: true },
+    fileName: { type: String, required: true, trim: true },
+    contentType: { type: String, required: true, trim: true },
+    size: { type: Number, required: true },
+    data: { type: Buffer, required: true },
+  },
+  { timestamps: true, collection: 'resume_files' }
+)
+
+// 9. Uploaded Logos (Experience & Skills icons stored in MongoDB)
+const MediaFileSchema = new Schema(
+  {
+    fileName: { type: String, required: true, trim: true },
+    contentType: { type: String, required: true, trim: true },
+    size: { type: Number, required: true },
+    data: { type: Buffer, required: true },
+  },
+  { timestamps: true, collection: 'media_files' }
+)
+
 export const SiteSettingsModel: Model<Record<string, unknown>> =
   mongoose.models.SiteSettings || mongoose.model('SiteSettings', SiteSettingsSchema)
 
@@ -149,3 +222,9 @@ export const InquiryModel: Model<Record<string, unknown>> =
 
 export const AdminUserModel: Model<Record<string, unknown>> =
   mongoose.models.AdminUser || mongoose.model('AdminUser', AdminUserSchema)
+
+export const ResumeFileModel: Model<Record<string, unknown>> =
+  mongoose.models.ResumeFile || mongoose.model('ResumeFile', ResumeFileSchema)
+
+export const MediaFileModel: Model<Record<string, unknown>> =
+  mongoose.models.MediaFile || mongoose.model('MediaFile', MediaFileSchema)

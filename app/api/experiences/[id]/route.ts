@@ -5,6 +5,14 @@ import { requireAdminSession } from '@/lib/auth'
 import { sanitizeRichHtml } from '@/lib/sanitize'
 import { ExperienceModel } from '@/models/Portfolio'
 
+function safeLogoUrl(raw: unknown): string {
+  const val = String(raw || '').trim()
+  if (!val) return ''
+  if (val.startsWith('/api/media/') || val.startsWith('/')) return val
+  if (/^https?:\/\//i.test(val)) return val
+  return `https://${val}`
+}
+
 export async function PUT(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -33,6 +41,7 @@ export async function PUT(
           period,
           company,
           role: String(body.role || '').trim(),
+          logoUrl: safeLogoUrl(body.logoUrl),
           location: String(body.location || 'India').trim(),
           summaryHtml: sanitizeRichHtml(String(body.summaryHtml || '')),
           highlightsHtml: sanitizeRichHtml(String(body.highlightsHtml || '')),

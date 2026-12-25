@@ -54,6 +54,27 @@ export const DEFAULT_SETTINGS: SiteSettings = {
   phonePrimary: '+91 88007 06930',
   phoneSecondary: '+91 85879 74743',
   website: 'https://www.vasboost.com',
+  resumeUrl: '',
+  resumeLabel: 'Download Resume',
+  resumeFileName: '',
+  socialLinks: [],
+  navLinks: [
+    { id: 'nav-home', label: 'Home', href: '#home', external: false },
+    { id: 'nav-expertise', label: 'Expertise', href: '#expertise', external: false },
+    { id: 'nav-experience', label: 'Experience', href: '#experience', external: false },
+    { id: 'nav-skills', label: 'Skills', href: '#skills', external: false },
+    { id: 'nav-about', label: 'About', href: '#about', external: false },
+  ],
+  navCtaLabel: 'Let’s talk',
+  navCtaHref: '#contact',
+  footerLinks: [
+    { id: 'ft-home', label: 'Home', href: '#home', external: false },
+    { id: 'ft-expertise', label: 'Expertise', href: '#expertise', external: false },
+    { id: 'ft-experience', label: 'Experience', href: '#experience', external: false },
+    { id: 'ft-skills', label: 'Education & Skills', href: '#skills', external: false },
+    { id: 'ft-about', label: 'About', href: '#about', external: false },
+    { id: 'ft-contact', label: 'Contact', href: '#contact', external: false },
+  ],
   footerNote: 'Vishavnath · Digital Marketing Head & SEO Specialist · New Delhi',
 }
 

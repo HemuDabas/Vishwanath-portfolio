@@ -18,6 +18,14 @@ export async function GET() {
   }
 }
 
+function safeLogoUrl(raw: unknown): string {
+  const val = String(raw || '').trim()
+  if (!val) return ''
+  if (val.startsWith('/api/media/') || val.startsWith('/')) return val
+  if (/^https?:\/\//i.test(val)) return val
+  return `https://${val}`
+}
+
 export async function POST(req: NextRequest) {
   const auth = await requireAdminSession()
   if (auth instanceof NextResponse) return auth
@@ -30,6 +38,8 @@ export async function POST(req: NextRequest) {
     const item = await CompetencyModel.create({
       name: String(body.name || '').trim(),
       category: String(body.category || 'Search & SEO').trim(),
+      logoUrl: safeLogoUrl(body.logoUrl),
+      icon: String(body.icon || 'auto').trim() || 'auto',
       order: typeof body.order === 'number' ? body.order : count,
     })
 

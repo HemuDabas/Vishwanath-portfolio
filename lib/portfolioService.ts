@@ -139,6 +139,20 @@ export async function getPortfolioData(): Promise<PortfolioData> {
       ...DEFAULT_SETTINGS,
       ...rawSettings,
       defaultTheme: rawSettings.defaultTheme === 'dark' ? 'dark' : 'light',
+      resumeUrl: rawSettings.resumeUrl || '',
+      resumeLabel: rawSettings.resumeLabel || 'Download Resume',
+      resumeFileName: rawSettings.resumeFileName || '',
+      socialLinks: Array.isArray(rawSettings.socialLinks) ? rawSettings.socialLinks : [],
+      navLinks:
+        Array.isArray(rawSettings.navLinks) && rawSettings.navLinks.length > 0
+          ? rawSettings.navLinks
+          : DEFAULT_SETTINGS.navLinks,
+      navCtaLabel: rawSettings.navCtaLabel || DEFAULT_SETTINGS.navCtaLabel,
+      navCtaHref: rawSettings.navCtaHref || DEFAULT_SETTINGS.navCtaHref,
+      footerLinks:
+        Array.isArray(rawSettings.footerLinks) && rawSettings.footerLinks.length > 0
+          ? rawSettings.footerLinks
+          : DEFAULT_SETTINGS.footerLinks,
       personalDetails: {
         ...DEFAULT_SETTINGS.personalDetails,
         ...(rawSettings.personalDetails || {}),

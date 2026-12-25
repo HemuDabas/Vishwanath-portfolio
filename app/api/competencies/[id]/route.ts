@@ -4,6 +4,14 @@ import { connectDB } from '@/lib/db'
 import { requireAdminSession } from '@/lib/auth'
 import { CompetencyModel } from '@/models/Portfolio'
 
+function safeLogoUrl(raw: unknown): string {
+  const val = String(raw || '').trim()
+  if (!val) return ''
+  if (val.startsWith('/api/media/') || val.startsWith('/')) return val
+  if (/^https?:\/\//i.test(val)) return val
+  return `https://${val}`
+}
+
 export async function PUT(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
@@ -30,6 +38,8 @@ export async function PUT(
         $set: {
           name,
           category: String(body.category || 'Search & SEO').trim(),
+          logoUrl: safeLogoUrl(body.logoUrl),
+          icon: String(body.icon || 'auto').trim() || 'auto',
           order: Number.isFinite(Number(body.order)) ? Number(body.order) : 0,
         },
       },

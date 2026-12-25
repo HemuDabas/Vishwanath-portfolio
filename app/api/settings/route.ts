@@ -6,6 +6,49 @@ import { SiteSettingsModel } from '@/models/Portfolio'
 
 export const dynamic = 'force-dynamic'
 
+const VALID_PLATFORMS = new Set([
+  'linkedin',
+  'instagram',
+  'twitter',
+  'facebook',
+  'youtube',
+  'github',
+  'whatsapp',
+  'telegram',
+  'medium',
+  'behance',
+  'dribbble',
+  'pinterest',
+  'threads',
+  'website',
+])
+
+function safeExternalUrl(raw: string): string {
+  const val = raw.trim()
+  if (!val) return ''
+  if (val.startsWith('/api/resume') || val.startsWith('#') || val.startsWith('/')) return val
+  if (/^(https?:\/\/|mailto:|tel:)/i.test(val)) return val
+  return `https://${val}`
+}
+
+function normalizeNavLinks(input: unknown, prefix: string) {
+  if (!Array.isArray(input)) return []
+  return input
+    .map((item, idx) => {
+      const n = item as Record<string, unknown>
+      const label = String(n.label || '').trim()
+      const href = safeExternalUrl(String(n.href || ''))
+      if (!label || !href) return null
+      return {
+        id: String(n.id || `${prefix}-${Date.now()}-${idx}`),
+        label,
+        href,
+        external: Boolean(n.external),
+      }
+    })
+    .filter(Boolean)
+}
+
 export async function PUT(req: NextRequest) {
   const auth = await requireAdminSession()
   if (auth instanceof NextResponse) return auth
@@ -13,6 +56,24 @@ export async function PUT(req: NextRequest) {
   try {
     const body = (await req.json()) as Record<string, unknown>
     await connectDB()
+
+    const socialLinks = Array.isArray(body.socialLinks)
+      ? body.socialLinks
+          .map((item, idx) => {
+            const s = item as Record<string, unknown>
+            const url = safeExternalUrl(String(s.url || ''))
+            if (!url) return null
+            const rawPlat = String(s.platform || 'linkedin').toLowerCase()
+            const platform = VALID_PLATFORMS.has(rawPlat) ? rawPlat : 'website'
+            return {
+              id: String(s.id || `social-${Date.now()}-${idx}`),
+              platform,
+              label: String(s.label || '').trim(),
+              url,
+            }
+          })
+          .filter(Boolean)
+      : []
 
     const update = {
       defaultTheme: body.defaultTheme === 'dark' ? 'dark' : 'light',
@@ -61,13 +122,21 @@ export async function PUT(req: NextRequest) {
       phonePrimary: String(body.phonePrimary || ''),
       phoneSecondary: String(body.phoneSecondary || ''),
       website: String(body.website || ''),
+      resumeUrl: safeExternalUrl(String(body.resumeUrl || '')),
+      resumeLabel: String(body.resumeLabel || 'Download Resume').trim() || 'Download Resume',
+      resumeFileName: String(body.resumeFileName || '').trim(),
+      socialLinks,
+      navLinks: normalizeNavLinks(body.navLinks, 'nav'),
+      navCtaLabel: String(body.navCtaLabel || 'Let’s talk').trim() || 'Let’s talk',
+      navCtaHref: safeExternalUrl(String(body.navCtaHref || '#contact')) || '#contact',
+      footerLinks: normalizeNavLinks(body.footerLinks, 'ft'),
       footerNote: String(body.footerNote || ''),
     }
 
     const doc = await SiteSettingsModel.findOneAndUpdate(
       { key: 'main' },
       { $set: update },
-      { new: true, upsert: true }
+      { returnDocument: 'after', upsert: true }
     ).lean()
 
     return NextResponse.json({ ok: true, data: doc })
